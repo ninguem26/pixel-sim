@@ -275,14 +275,17 @@ func _try_up_diagonals(x: int, y: int, new_extra: int) -> bool:
 
 
 ## Returns 1 to move into vazio, 2 to swap, 0 to stay blocked.
+## Only a denser mobile swaps into a lighter mobile. An immovable cell blocks.
 func _enter_mode(src: int, dst: int) -> int:
 	if dst == Materials.Id.VAZIO:
 		return 1
-	if src == Materials.Id.AREIA and (dst == Materials.Id.AGUA or dst == Materials.Id.VAPOR):
-		return 2
-	if src == Materials.Id.NEVE and dst == Materials.Id.VAPOR:
-		return 2
-	if src == Materials.Id.FOGO and dst == Materials.Id.VAPOR:
+	var dst_def := MaterialDef.of(dst)
+	if dst_def == null or dst_def.category == MaterialDef.Category.IMMOVABLE:
+		return 0
+	var src_def := MaterialDef.of(src)
+	if src_def == null or src_def.category != MaterialDef.Category.MOBILE:
+		return 0
+	if src_def.density > dst_def.density:
 		return 2
 	return 0
 
@@ -352,7 +355,8 @@ func _maybe_pull(x: int, y: int) -> void:
 
 
 func _falls(id: int) -> bool:
-	return id == Materials.Id.AREIA or id == Materials.Id.NEVE or id == Materials.Id.AGUA
+	var def := MaterialDef.of(id)
+	return def != null and def.category == MaterialDef.Category.MOBILE and def.gravity_scale > 0
 
 
 func _resolve_transfers() -> void:

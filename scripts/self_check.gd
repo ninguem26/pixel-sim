@@ -20,6 +20,8 @@ func _run() -> int:
 	_check_off_phase_and_fall()
 	_check_slide_and_conflict()
 	_check_density()
+	_check_material_defs()
+	_check_density_swaps()
 	_check_static_and_sleep()
 	_check_edge_wake_and_cross_chunk()
 	_check_boundary_updates_once()
@@ -168,6 +170,151 @@ func _check_density() -> void:
 	snow.step()
 	_eq(snow.material_at(12, 10), Materials.Id.NEVE, "snow rests on water")
 	_eq(snow.material_at(12, 11), Materials.Id.AGUA, "water stays under snow")
+
+
+func _check_material_defs() -> void:
+	var sand := MaterialDef.of(Materials.Id.AREIA)
+	_eq(sand.category, MaterialDef.Category.MOBILE, "sand is mobile")
+	_eq(sand.subtype, MaterialDef.Subtype.GRAIN, "sand is a grain")
+	_eq(sand.density, 40, "sand density")
+	_eq(sand.friction, 0, "sand friction")
+	_eq(sand.gravity_scale, 1, "sand gravity")
+	_eq(sand.terminal_velocity, 1, "sand terminal velocity")
+	_eq(sand.angle_of_repose, 1, "sand angle of repose")
+	_eq(sand.elasticity, 0, "sand elasticity")
+
+	var snow := MaterialDef.of(Materials.Id.NEVE)
+	_eq(snow.category, MaterialDef.Category.MOBILE, "snow is mobile")
+	_eq(snow.subtype, MaterialDef.Subtype.GRAIN, "snow is a grain")
+	_eq(snow.density, 20, "snow density")
+	_eq(snow.friction, 70, "snow friction")
+	_eq(snow.gravity_scale, 1, "snow gravity")
+	_eq(snow.angle_of_repose, 1, "snow angle of repose")
+
+	var water := MaterialDef.of(Materials.Id.AGUA)
+	_eq(water.subtype, MaterialDef.Subtype.FLUID, "water is a fluid")
+	_eq(water.behavior, MaterialDef.Behavior.NONE, "water has no special behavior")
+	_eq(water.density, 30, "water density")
+	_eq(water.viscosity, 0, "water viscosity")
+	_eq(water.spread, 100, "water spread")
+	_eq(water.gravity_scale, 1, "water gravity")
+	_eq(water.terminal_velocity, 1, "water terminal velocity")
+	_eq(water.elasticity, 0, "water elasticity")
+
+	var fire := MaterialDef.of(Materials.Id.FOGO)
+	_eq(fire.subtype, MaterialDef.Subtype.FLUID, "fire is a fluid")
+	_eq(fire.behavior, MaterialDef.Behavior.FIRE, "fire behavior")
+	_eq(fire.density, 8, "fire density")
+	_eq(fire.viscosity, 0, "fire viscosity")
+	_eq(fire.spread, 0, "fire spread")
+	_eq(fire.gravity_scale, -1, "fire rises")
+	_eq(fire.terminal_velocity, 1, "fire terminal velocity")
+
+	var vapor := MaterialDef.of(Materials.Id.VAPOR)
+	_eq(vapor.subtype, MaterialDef.Subtype.FLUID, "vapor is a fluid")
+	_eq(vapor.behavior, MaterialDef.Behavior.CONDENSE, "vapor condenses")
+	_eq(vapor.density, 5, "vapor density")
+	_eq(vapor.viscosity, 0, "vapor viscosity")
+	_eq(vapor.spread, 70, "vapor spread")
+	_eq(vapor.gravity_scale, -1, "vapor rises")
+
+	var stone := MaterialDef.of(Materials.Id.PEDRA)
+	_eq(stone.category, MaterialDef.Category.IMMOVABLE, "stone is immovable")
+	_eq(stone.gravity_scale, 0, "stone has no gravity")
+	var brick := MaterialDef.of(Materials.Id.TIJOLO)
+	_eq(brick.category, MaterialDef.Category.IMMOVABLE, "brick is immovable")
+	_eq(brick.gravity_scale, 0, "brick has no gravity")
+	_eq(MaterialDef.of(Materials.Id.VAZIO), null, "empty has no material definition")
+
+
+func _check_density_swaps() -> void:
+	# Grain extra after a real move is the value the mover writes (sand 0,
+	# snow SNOW_DELAY). A lighter pixel initiating the swap would keep the
+	# grain's original extra instead.
+	_assert_grain_sinks(Materials.Id.AREIA, 7, 0, Materials.Id.FOGO, 40, 39, "sand sinks through fire")
+	_assert_grain_sinks(Materials.Id.AREIA, 7, 0, Materials.Id.VAPOR, 50, 49, "sand sinks through vapor")
+	_assert_grain_sinks(Materials.Id.NEVE, 0, PixelSimulation.SNOW_DELAY, Materials.Id.FOGO, 40, 39, "snow sinks through fire")
+	_assert_water_enters(Materials.Id.FOGO, 40, "water swaps into fire")
+	_assert_water_enters(Materials.Id.VAPOR, 50, "water swaps into vapor")
+	_assert_fire_rises_through_vapor()
+	_assert_blocked(Materials.Id.AREIA, 0, Materials.Id.PEDRA, "stone blocks sand")
+	_assert_blocked(Materials.Id.AGUA, 1, Materials.Id.TIJOLO, "brick blocks water")
+	_assert_vapor_is_not_pulled()
+
+
+func _assert_grain_sinks(grain: int, start_extra: int, landed_extra: int, lower_id: int, lower_extra: int, after_extra: int, msg: String) -> void:
+	var world := _make()
+	world.set_cell(10, 10, grain, start_extra)
+	world.set_cell(10, 11, lower_id, lower_extra)
+	world.set_cell(10, 12, Materials.Id.PEDRA, 0)
+	world.set_cell(9, 11, Materials.Id.PEDRA, 0)
+	world.set_cell(11, 11, Materials.Id.PEDRA, 0)
+	world.set_cell(9, 10, Materials.Id.PEDRA, 0)
+	world.set_cell(11, 10, Materials.Id.PEDRA, 0)
+	world.rules.phase = 0
+	world.rules.tick = 0
+	world.step()
+	_eq(world.material_at(10, 11), grain, msg)
+	_eq(world.grid.extra_at(10, 11), landed_extra, "%s writes the mover extra" % msg)
+	_eq(world.material_at(10, 10), lower_id, "%s displaces the lighter pixel" % msg)
+	_eq(world.grid.extra_at(10, 10), after_extra, "%s keeps the lighter pixel's ticked extra" % msg)
+
+
+func _assert_water_enters(other: int, other_extra: int, msg: String) -> void:
+	# Water is on the left, so it updates first and steps right into the
+	# lighter pixel. Fire must not get a turn to boil that water.
+	var world := _make()
+	world.set_cell(10, 10, Materials.Id.AGUA, 1)
+	world.set_cell(11, 10, other, other_extra)
+	world.set_cell(9, 10, Materials.Id.PEDRA, 0)
+	world.set_cell(10, 11, Materials.Id.PEDRA, 0)
+	world.set_cell(9, 11, Materials.Id.PEDRA, 0)
+	world.set_cell(11, 11, Materials.Id.PEDRA, 0)
+	world.rules.phase = 0
+	world.rules.tick = 0
+	world.step()
+	_eq(world.material_at(11, 10), Materials.Id.AGUA, msg)
+	_eq(world.grid.extra_at(11, 10), 1, "%s keeps the water direction" % msg)
+	_eq(world.material_at(10, 10), other, "%s displaces the lighter pixel" % msg)
+	_eq(world.grid.extra_at(10, 10), other_extra, "%s does not update the displaced pixel" % msg)
+
+
+func _assert_fire_rises_through_vapor() -> void:
+	var world := _make()
+	world.set_cell(10, 10, Materials.Id.VAPOR, 40)
+	world.set_cell(10, 11, Materials.Id.FOGO, 80)
+	world.rules.phase = 0
+	world.step()
+	_eq(world.material_at(10, 10), Materials.Id.FOGO, "fire rises through vapor")
+	_eq(world.grid.extra_at(10, 10), 79, "fire loses one life as it enters vapor")
+	_eq(world.material_at(10, 11), Materials.Id.VAPOR, "vapor swaps below the fire")
+	_eq(world.grid.extra_at(10, 11), 40, "displaced vapor is not updated again")
+
+
+func _assert_blocked(mover: int, mover_extra: int, wall: int, msg: String) -> void:
+	var world := _make()
+	world.set_cell(10, 10, mover, mover_extra)
+	world.set_cell(10, 11, wall, 0)
+	world.set_cell(9, 11, wall, 0)
+	world.set_cell(11, 11, wall, 0)
+	world.set_cell(9, 10, wall, 0)
+	world.set_cell(11, 10, wall, 0)
+	world.rules.phase = 0
+	world.step()
+	_eq(world.material_at(10, 10), mover, msg)
+	_eq(world.material_at(10, 11), wall, "%s keeps the cell" % msg)
+
+
+func _assert_vapor_is_not_pulled() -> void:
+	var world := _make()
+	world.set_cell(10, 19, Materials.Id.VAPOR, 40)
+	world.set_cell(10, 20, Materials.Id.AREIA, 0)
+	world.rules.phase = PixelSimulation.chunk_color(0, 1)
+	world.step()
+	_eq(world.material_at(10, 21), Materials.Id.AREIA, "sand below the seam still falls")
+	_eq(world.material_at(10, 20), Materials.Id.VAZIO, "vapor is not pulled into the seam")
+	_eq(world.material_at(10, 19), Materials.Id.VAPOR, "vapor stays in the upper chunk")
+	_eq(world.grid.extra_at(10, 19), 40, "vapor in the other color does not tick")
 
 
 func _check_static_and_sleep() -> void:
