@@ -22,6 +22,7 @@ func _run() -> int:
 	_check_density()
 	_check_material_defs()
 	_check_density_swaps()
+	_check_freefall_displacement()
 	_check_static_and_sleep()
 	_check_edge_wake_and_cross_chunk()
 	_check_boundary_updates_once()
@@ -303,6 +304,55 @@ func _assert_blocked(mover: int, mover_extra: int, wall: int, msg: String) -> vo
 	world.step()
 	_eq(world.material_at(10, 10), mover, msg)
 	_eq(world.material_at(10, 11), wall, "%s keeps the cell" % msg)
+
+
+## Open air, no cage. The brush drops one pixel on another and the world steps
+## whichever chunk color is actually due. The lighter pixel must be displaced
+## upward, not stepped aside or boiled away before the heavier one moves.
+func _check_freefall_displacement() -> void:
+	_assert_displaces(Materials.Id.AREIA, 0, Materials.Id.FOGO, 80, "sand displaces fire")
+	_assert_displaces(Materials.Id.AREIA, 0, Materials.Id.VAPOR, 80, "sand displaces vapor")
+	_assert_displaces(Materials.Id.AGUA, 1, Materials.Id.FOGO, 80, "water displaces fire")
+	_assert_displaces(Materials.Id.AGUA, 1, Materials.Id.VAPOR, 80, "water displaces vapor")
+	_assert_displaces(Materials.Id.AGUA, 0, Materials.Id.NEVE, 0, "water displaces snow")
+	_assert_snow_stays_on_water()
+
+
+func _assert_displaces(heavy: int, heavy_extra: int, light: int, light_extra: int, msg: String) -> void:
+	var world := _make()
+	var x := 10
+	var y := 30
+	world.set_cell(x, y, heavy, heavy_extra)
+	world.set_cell(x, y + 1, light, light_extra)
+	var color := PixelSimulation.chunk_color(x / CellGrid.CHUNK_SIZE, y / CellGrid.CHUNK_SIZE)
+	var guard := 0
+	while world.rules.phase != color and guard < 4:
+		world.step()
+		guard += 1
+	world.step()
+	_eq(world.material_at(x, y + 1), heavy, msg)
+	_eq(world.material_at(x, y), light, "%s is pushed up" % msg)
+
+
+func _assert_snow_stays_on_water() -> void:
+	var world := _make()
+	var x := 10
+	var y := 30
+	world.set_cell(x, y, Materials.Id.NEVE, 0)
+	world.set_cell(x, y + 1, Materials.Id.AGUA, 0)
+	world.set_cell(x, y + 2, Materials.Id.PEDRA, 0)
+	world.set_cell(x - 1, y + 2, Materials.Id.PEDRA, 0)
+	world.set_cell(x + 1, y + 2, Materials.Id.PEDRA, 0)
+	world.set_cell(x - 1, y + 1, Materials.Id.PEDRA, 0)
+	world.set_cell(x + 1, y + 1, Materials.Id.PEDRA, 0)
+	var color := PixelSimulation.chunk_color(x / CellGrid.CHUNK_SIZE, y / CellGrid.CHUNK_SIZE)
+	var guard := 0
+	while world.rules.phase != color and guard < 4:
+		world.step()
+		guard += 1
+	world.step()
+	_eq(world.material_at(x, y), Materials.Id.NEVE, "snow stays on water")
+	_eq(world.material_at(x, y + 1), Materials.Id.AGUA, "water stays under snow")
 
 
 func _assert_vapor_is_not_pulled() -> void:

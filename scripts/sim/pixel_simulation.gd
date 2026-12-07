@@ -161,6 +161,8 @@ func _update_cell(x: int, y: int) -> void:
 
 
 func _update_sand(x: int, y: int) -> void:
+	if _pinned_by_heavier_above(x, y):
+		return
 	if _try_move(x, y, 0, 1, 0):
 		return
 	_try_down_diagonals(x, y, 0)
@@ -171,6 +173,8 @@ func _update_snow(x: int, y: int) -> void:
 	if waiting > 0:
 		_write(x, y, Materials.Id.NEVE, waiting - 1)
 		return
+	if _pinned_by_heavier_above(x, y):
+		return
 	if _try_move(x, y, 0, 1, SNOW_DELAY):
 		return
 	if int(_rand_u32() % 100) < SNOW_SLIDE_PERCENT:
@@ -178,6 +182,8 @@ func _update_snow(x: int, y: int) -> void:
 
 
 func _update_water(x: int, y: int) -> void:
+	if _pinned_by_heavier_above(x, y):
+		return
 	var bit := _grid.extra_at(x, y) & 1
 	var dir := -1 if bit == 0 else 1
 	if _try_move(x, y, 0, 1, bit):
@@ -199,6 +205,12 @@ func _update_fire(x: int, y: int) -> void:
 	if life <= 0:
 		_write(x, y, Materials.Id.VAZIO, 0)
 		return
+	# Stay under a denser pixel so it can swap down into this cell. Boiling the
+	# water above would erase it before that swap, and stepping aside would
+	# leave the heavier pixel falling into the hole instead of displacing us.
+	if _pinned_by_heavier_above(x, y):
+		_write(x, y, Materials.Id.FOGO, life)
+		return
 	if _try_move(x, y, 0, -1, life):
 		return
 	if _try_up_diagonals(x, y, life):
@@ -210,6 +222,9 @@ func _update_vapor(x: int, y: int) -> void:
 	var life := _grid.extra_at(x, y) - 1
 	if life <= 0:
 		_write(x, y, Materials.Id.AGUA, x & 1)
+		return
+	if _pinned_by_heavier_above(x, y):
+		_write(x, y, Materials.Id.VAPOR, life)
 		return
 	if _try_move(x, y, 0, -1, life):
 		return
@@ -224,10 +239,11 @@ func _update_vapor(x: int, y: int) -> void:
 	_write(x, y, Materials.Id.VAPOR, life)
 
 
+## Side neighbors only. Vertical water has to stay water so a denser pixel can
+## swap through this fire; boiling it first turns the swap into fire rising
+## through fresh vapor.
 func _boil(x: int, y: int, life: int) -> int:
-	var offsets: Array[Vector2i] = [
-		Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)
-	]
+	var offsets: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0)]
 	for offset in offsets:
 		if life <= 0:
 			break
@@ -357,6 +373,20 @@ func _maybe_pull(x: int, y: int) -> void:
 func _falls(id: int) -> bool:
 	var def := MaterialDef.of(id)
 	return def != null and def.category == MaterialDef.Category.MOBILE and def.gravity_scale > 0
+
+
+## Bottom-up freefall otherwise lets the lower pixel leave, and the heavier one
+## only follows into the hole. Staying makes this pass a real displacement.
+func _pinned_by_heavier_above(x: int, y: int) -> bool:
+	if y <= 0:
+		return false
+	var above := MaterialDef.of(_grid.material_at(x, y - 1))
+	var here := MaterialDef.of(_grid.material_at(x, y))
+	if above == null or here == null:
+		return false
+	if above.category != MaterialDef.Category.MOBILE:
+		return false
+	return above.density > here.density
 
 
 func _resolve_transfers() -> void:
