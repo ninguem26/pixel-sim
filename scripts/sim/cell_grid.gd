@@ -19,6 +19,11 @@ var chunk_count: int = 0
 
 var material: PackedByteArray = PackedByteArray()
 var extra: PackedByteArray = PackedByteArray()
+## Lateral and vertical velocity, in sixteenths of a cell. Stored as signed
+## bytes. Empty and immovable cells stay at zero. Writing velocity does not
+## wake a chunk: a supported pixel with elasticity 0 must be able to sleep.
+var vel_x: PackedByteArray = PackedByteArray()
+var vel_y: PackedByteArray = PackedByteArray()
 var active: PackedByteArray = PackedByteArray()
 var changed: PackedByteArray = PackedByteArray()
 var dirty: PackedInt32Array = PackedInt32Array()
@@ -37,6 +42,8 @@ func _init() -> void:
 	var cells := WIDTH * HEIGHT
 	material.resize(cells)
 	extra.resize(cells)
+	vel_x.resize(cells)
+	vel_y.resize(cells)
 	_seen.resize(cells)
 	active.resize(chunk_count)
 	changed.resize(chunk_count)
@@ -56,6 +63,23 @@ func material_at(x: int, y: int) -> int:
 
 func extra_at(x: int, y: int) -> int:
 	return extra[index_of(x, y)]
+
+
+func get_vx(x: int, y: int) -> int:
+	return _unpack_vel(vel_x[index_of(x, y)])
+
+
+func get_vy(x: int, y: int) -> int:
+	return _unpack_vel(vel_y[index_of(x, y)])
+
+
+## Does not mark the chunk changed. Callers that move a pixel already write the cell.
+func set_velocity(x: int, y: int, vx: int, vy: int) -> void:
+	if not in_bounds(x, y):
+		return
+	var i := index_of(x, y)
+	vel_x[i] = _pack_vel(vx)
+	vel_y[i] = _pack_vel(vy)
 
 
 func chunk_index(cx: int, cy: int) -> int:
@@ -128,6 +152,8 @@ func end_phase(phase: int) -> void:
 func clear() -> void:
 	material.fill(0)
 	extra.fill(0)
+	vel_x.fill(0)
+	vel_y.fill(0)
 	active.fill(0)
 	changed.fill(0)
 	dirty.clear()
@@ -185,6 +211,16 @@ func _activate(cx: int, cy: int, mark_changed: bool) -> void:
 	active[ci] = 1
 	if mark_changed:
 		changed[ci] = 1
+
+
+func _pack_vel(v: int) -> int:
+	return clampi(v, -127, 127) & 255
+
+
+func _unpack_vel(b: int) -> int:
+	if b >= 128:
+		return b - 256
+	return b
 
 
 func _bump_epoch() -> void:

@@ -12,9 +12,11 @@ enum Id {
 	TIJOLO,
 	FOGO,
 	VAPOR,
+	FUMACA,
+	LAVA,
 }
 
-const COUNT := 8
+const COUNT := 10
 
 
 static func display_name(id: int) -> String:
@@ -35,6 +37,10 @@ static func display_name(id: int) -> String:
 			return "Fogo"
 		Id.VAPOR:
 			return "Vapor"
+		Id.FUMACA:
+			return "Fumaça"
+		Id.LAVA:
+			return "Lava"
 		_:
 			return "Vazio"
 
@@ -57,6 +63,12 @@ static func color_of(id: int, extra: int = 0, x: int = 0, y: int = 0) -> Color:
 		Id.VAPOR:
 			var dense := clampf(float(extra) / 160.0, 0.0, 1.0)
 			return Color("9eb0bf").lerp(Color("e7eef5"), dense)
+		Id.FUMACA:
+			var fade := clampf(float(extra) / 80.0, 0.0, 1.0)
+			return Color("5c656e").lerp(Color("c5ced6"), fade)
+		Id.LAVA:
+			var heat := clampf(float(extra) / 160.0, 0.0, 1.0)
+			return Color("8a2a12").lerp(Color("ffb020"), heat)
 		_:
 			return Color("0e1218")
 

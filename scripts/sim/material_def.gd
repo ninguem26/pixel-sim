@@ -1,14 +1,14 @@
 class_name MaterialDef
 extends RefCounted
 
-## Shared definition for one material id. Cells store the id and `extra` only.
-## This slice reads category, density, and gravity_scale. The other fields are
-## the stored knobs; movement is still one cell and does not integrate them.
+## Shared definition for one material id. Cells store the id, `extra`, and velocity.
+## Density, friction, gravity, terminal velocity, repose, and elasticity are stored.
+## Fluids also store viscosity and spread. Collapse and flow rate are derived.
 ## Empty is not a material: `of(VAZIO)` is null.
 
 enum Category { IMMOVABLE, MOBILE }
 enum Subtype { NONE, GRAIN, FLUID }
-enum Behavior { NONE, FIRE, CONDENSE }
+enum Behavior { NONE, FIRE, CONDENSE, DISSIPATE, SOLIDIFY }
 
 var category: int = Category.IMMOVABLE
 var subtype: int = Subtype.NONE
@@ -42,6 +42,8 @@ static func _fill() -> void:
 	_table[Materials.Id.AGUA] = _fluid(30, 0, 100, 1, Behavior.NONE)
 	_table[Materials.Id.FOGO] = _fluid(8, 0, 0, -1, Behavior.FIRE)
 	_table[Materials.Id.VAPOR] = _fluid(5, 0, 70, -1, Behavior.CONDENSE)
+	_table[Materials.Id.FUMACA] = _fluid(4, 0, 70, -1, Behavior.DISSIPATE)
+	_table[Materials.Id.LAVA] = _fluid(50, 80, 100, 1, Behavior.SOLIDIFY)
 
 
 static func _immobile() -> MaterialDef:
@@ -76,3 +78,15 @@ static func _fluid(density: int, viscosity: int, spread: int, gravity_scale: int
 	def.terminal_velocity = 1
 	def.elasticity = 0
 	return def
+
+
+## Chance of a diagonal collapse when the pile is steeper than the angle of repose.
+## Not stored: sand (friction 0) always slides, snow (friction 70) slides 30%.
+func collapse_chance() -> int:
+	return clampi(100 - friction, 0, 100)
+
+
+## Chance of one lateral step after the vertical move and the diagonal failed.
+## Not stored. Distance is always one cell.
+func flow_chance() -> int:
+	return clampi(spread * (100 - viscosity) / 100, 0, 100)

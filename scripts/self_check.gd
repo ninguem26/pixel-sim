@@ -28,7 +28,7 @@ func _run() -> int:
 	_check_ownership_transfers()
 	_check_water_flow()
 	_check_fire_and_vapor()
-	_check_snow_is_slower()
+	_check_velocity_and_fluids()
 	_check_clear_and_wake_rect()
 	_check_paint_line()
 	for node in _nodes:
@@ -218,6 +218,27 @@ func _check_material_defs() -> void:
 	_eq(vapor.spread, 70, "vapor spread")
 	_eq(vapor.gravity_scale, -1, "vapor rises")
 
+	var smoke := MaterialDef.of(Materials.Id.FUMACA)
+	_eq(smoke.subtype, MaterialDef.Subtype.FLUID, "smoke is a fluid")
+	_eq(smoke.behavior, MaterialDef.Behavior.DISSIPATE, "smoke dissipates")
+	_eq(smoke.density, 4, "smoke density")
+	_eq(smoke.gravity_scale, -1, "smoke rises")
+	_eq(smoke.spread, 70, "smoke spread")
+	_eq(smoke.elasticity, 0, "smoke elasticity")
+
+	var lava := MaterialDef.of(Materials.Id.LAVA)
+	_eq(lava.subtype, MaterialDef.Subtype.FLUID, "lava is a fluid")
+	_eq(lava.behavior, MaterialDef.Behavior.SOLIDIFY, "lava solidifies")
+	_eq(lava.density, 50, "lava density")
+	_eq(lava.viscosity, 80, "lava viscosity")
+	_eq(lava.spread, 100, "lava spread")
+	_eq(lava.gravity_scale, 1, "lava gravity")
+	_eq(lava.elasticity, 0, "lava elasticity")
+	_eq(lava.flow_chance(), 20, "lava flow rate is derived")
+	_eq(water.flow_chance(), 100, "water flow rate is derived")
+	_eq(sand.collapse_chance(), 100, "sand collapse is derived")
+	_eq(snow.collapse_chance(), 30, "snow collapse is derived")
+
 	var stone := MaterialDef.of(Materials.Id.PEDRA)
 	_eq(stone.category, MaterialDef.Category.IMMOVABLE, "stone is immovable")
 	_eq(stone.gravity_scale, 0, "stone has no gravity")
@@ -228,12 +249,12 @@ func _check_material_defs() -> void:
 
 
 func _check_density_swaps() -> void:
-	# Grain extra after a real move is the value the mover writes (sand 0,
-	# snow SNOW_DELAY). A lighter pixel initiating the swap would keep the
-	# grain's original extra instead.
+	# Grain extra after a real move is the value the mover writes. Sand and snow
+	# land with 0, so a lighter pixel initiating the swap would keep the grain's
+	# original extra instead. Sand starts at 7 to show that overwrite.
 	_assert_grain_sinks(Materials.Id.AREIA, 7, 0, Materials.Id.FOGO, 40, 39, "sand sinks through fire")
 	_assert_grain_sinks(Materials.Id.AREIA, 7, 0, Materials.Id.VAPOR, 50, 49, "sand sinks through vapor")
-	_assert_grain_sinks(Materials.Id.NEVE, 0, PixelSimulation.SNOW_DELAY, Materials.Id.FOGO, 40, 39, "snow sinks through fire")
+	_assert_grain_sinks(Materials.Id.NEVE, 7, 0, Materials.Id.FOGO, 40, 39, "snow sinks through fire")
 	_assert_water_enters(Materials.Id.FOGO, 40, "water swaps into fire")
 	_assert_water_enters(Materials.Id.VAPOR, 50, "water swaps into vapor")
 	_assert_fire_rises_through_vapor()
@@ -602,15 +623,92 @@ func _check_fire_and_vapor() -> void:
 	_eq(rain.material_at(4, 4), Materials.Id.AGUA, "vapor condenses back into water")
 
 
-func _check_snow_is_slower() -> void:
-	var world := _make()
-	world.set_cell(8, 2, Materials.Id.AREIA, 0)
-	world.set_cell(24, 2, Materials.Id.NEVE, 0)
-	for _i in 40:
-		world.step()
-	var sand_y := _find_y(world, 8, Materials.Id.AREIA)
-	var snow_y := _find_y(world, 24, Materials.Id.NEVE)
-	_true(sand_y > snow_y, "sand falls farther than snow (sand %d, snow %d)" % [sand_y, snow_y])
+func _check_velocity_and_fluids() -> void:
+	var sand_def := MaterialDef.of(Materials.Id.AREIA)
+	var saved_terminal := sand_def.terminal_velocity
+	sand_def.terminal_velocity = 4
+	var fall := _make()
+	fall.set_cell(10, 8, Materials.Id.AREIA, 0)
+	fall.set_cell(10, 11, Materials.Id.PEDRA, 0)
+	# Three sixteenths already stored, plus one cell of gravity, capped at terminal 4.
+	fall.grid.set_velocity(10, 8, 0, 3 * PixelSimulation.FRAC)
+	fall.rules.phase = 0
+	fall.step()
+	sand_def.terminal_velocity = saved_terminal
+	_eq(fall.material_at(10, 10), Materials.Id.AREIA, "grain falls more than one cell when velocity allows")
+	_eq(fall.material_at(10, 8), Materials.Id.VAZIO, "grain left its start cell")
+	_eq(fall.material_at(10, 9), Materials.Id.VAZIO, "grain does not stop after the first empty cell")
+	_eq(fall.material_at(10, 11), Materials.Id.PEDRA, "stone stops the march")
+	_eq(fall.material_at(10, 12), Materials.Id.VAZIO, "grain does not tunnel past stone")
+	_eq(fall.grid.get_vy(10, 10), 0, "elasticity 0 zeroes vy when the march hits stone")
+
+	var rest := _make()
+	rest.set_cell(12, 11, Materials.Id.AREIA, 0)
+	rest.set_cell(11, 12, Materials.Id.PEDRA, 0)
+	rest.set_cell(12, 12, Materials.Id.PEDRA, 0)
+	rest.set_cell(13, 12, Materials.Id.PEDRA, 0)
+	rest.rules.phase = 0
+	rest.step()
+	_eq(rest.material_at(12, 11), Materials.Id.AREIA, "elasticity 0 does not bounce")
+	_eq(rest.material_at(12, 10), Materials.Id.VAZIO, "bounced sand would occupy the cell above")
+	_eq(rest.grid.get_vy(12, 11), 0, "supported sand keeps vy at zero")
+
+	var pile := _make()
+	for x in range(20, 90):
+		pile.set_cell(x, 40, Materials.Id.PEDRA, 0)
+	for dy in range(1, 8):
+		pile.set_cell(30, 40 - dy, Materials.Id.AREIA, 0)
+		pile.set_cell(70, 40 - dy, Materials.Id.NEVE, 0)
+	for _i in 32:
+		pile.step()
+	var sand_top := _top_y(pile, Materials.Id.AREIA, 20, 50, 30, 41)
+	var snow_top := _top_y(pile, Materials.Id.NEVE, 55, 90, 30, 41)
+	var sand_width := _span_width(pile, Materials.Id.AREIA, 20, 50, 30, 41)
+	var snow_width := _span_width(pile, Materials.Id.NEVE, 55, 90, 30, 41)
+	_true(sand_width > snow_width, "sand spreads wider than snow (sand %d, snow %d)" % [sand_width, snow_width])
+	_true(snow_top < sand_top, "snow holds a steeper pile (snow top %d, sand top %d)" % [snow_top, sand_top])
+
+	var wet := _make()
+	for x in range(0, 40):
+		wet.set_cell(x, 16, Materials.Id.PEDRA, 0)
+	wet.set_cell(8, 15, Materials.Id.AGUA, 1)
+	for _i in 80:
+		wet.step()
+	var water_x := _max_x(wet, Materials.Id.AGUA, 0, 40, 10, 20)
+
+	var magma := _make()
+	for x in range(0, 40):
+		magma.set_cell(x, 16, Materials.Id.PEDRA, 0)
+	magma.set_cell(8, 15, Materials.Id.LAVA, 200)
+	magma.grid.set_velocity(8, 15, PixelSimulation.FRAC, 0)
+	for _i in 80:
+		magma.step()
+	var lava_x := _max_x(magma, Materials.Id.LAVA, 0, 40, 10, 20)
+	_true(water_x - 8 > lava_x - 8, "water flows farther than lava (water x %d, lava x %d)" % [water_x, lava_x])
+
+	var flame := _make()
+	flame.set_cell(10, 10, Materials.Id.FOGO, 40)
+	flame.set_cell(14, 10, Materials.Id.FUMACA, 1)
+	flame.set_cell(16, 10, Materials.Id.FUMACA, 24)
+	flame.rules.phase = 0
+	flame.step()
+	_eq(flame.material_at(10, 9), Materials.Id.FOGO, "fire rises")
+	_eq(flame.grid.extra_at(10, 9), 39, "fire loses one life as it rises")
+	_eq(flame.material_at(14, 10), Materials.Id.VAZIO, "smoke dissipates")
+	_eq(flame.material_at(14, 9), Materials.Id.VAZIO, "dead smoke does not rise")
+	_eq(flame.material_at(16, 9), Materials.Id.FUMACA, "smoke rises")
+	_eq(flame.grid.extra_at(16, 9), 23, "smoke life ticks as it rises")
+
+	var cool := _make()
+	cool.set_cell(4, 6, Materials.Id.LAVA, 1)
+	cool.set_cell(6, 6, Materials.Id.LAVA, 80)
+	cool.set_cell(7, 6, Materials.Id.AGUA, 0)
+	cool.set_cell(6, 7, Materials.Id.PEDRA, 0)
+	cool.rules.phase = 0
+	cool.step()
+	_eq(cool.material_at(4, 6), Materials.Id.PEDRA, "lava solidifies when its heat runs out")
+	_eq(cool.material_at(4, 7), Materials.Id.VAZIO, "fresh stone does not fall on the same visit")
+	_eq(cool.material_at(6, 6), Materials.Id.PEDRA, "lava solidifies beside water")
 
 
 func _check_clear_and_wake_rect() -> void:
@@ -634,11 +732,38 @@ func _check_paint_line() -> void:
 	_eq(world.material_at(3, 0), Materials.Id.AREIA, "line paints the middle")
 
 
-func _find_y(world: SimulationWorld, x: int, id: int) -> int:
-	for y in CellGrid.HEIGHT:
-		if world.material_at(x, y) == id:
-			return y
-	return -1
+func _top_y(world: SimulationWorld, id: int, x0: int, x1: int, y0: int, y1: int) -> int:
+	var top := y1
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if world.material_at(x, y) == id and y < top:
+				top = y
+	return top
+
+
+func _span_width(world: SimulationWorld, id: int, x0: int, x1: int, y0: int, y1: int) -> int:
+	var min_x := x1
+	var max_x := x0 - 1
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if world.material_at(x, y) != id:
+				continue
+			if x < min_x:
+				min_x = x
+			if x > max_x:
+				max_x = x
+	if max_x < min_x:
+		return 0
+	return max_x - min_x + 1
+
+
+func _max_x(world: SimulationWorld, id: int, x0: int, x1: int, y0: int, y1: int) -> int:
+	var found := x0 - 1
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if world.material_at(x, y) == id and x > found:
+				found = x
+	return found
 
 
 func _eq(got: Variant, want: Variant, msg: String) -> void:

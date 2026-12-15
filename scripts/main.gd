@@ -49,7 +49,7 @@ func _ready() -> void:
 	column.add_child(_build_toolbar())
 
 	var hint := Label.new()
-	hint.text = "Botão esquerdo pinta, botão direito apaga. Teclas 1 a 8 escolhem o material. G alterna a grade, X alterna o xadrez, L limpa."
+	hint.text = "Botão esquerdo pinta, botão direito apaga. Teclas 1 a 9 e 0 escolhem o material. G alterna a grade, X alterna o xadrez, L limpa."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", Color("b7c0ce"))
 	column.add_child(hint)
@@ -74,8 +74,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
 	match key.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 			_apply_selection(int(key.keycode) - KEY_1)
+			get_viewport().set_input_as_handled()
+		KEY_0:
+			_apply_selection(Materials.Id.LAVA)
 			get_viewport().set_input_as_handled()
 		KEY_G:
 			_grade.button_pressed = not _grade.button_pressed
@@ -108,7 +111,10 @@ func _build_toolbar() -> Control:
 		button.toggle_mode = true
 		button.button_group = group
 		button.text = Materials.display_name(id)
-		button.tooltip_text = "%s (tecla %d)" % [Materials.display_name(id), id + 1]
+		var shortcut := str(id + 1)
+		if id == Materials.Id.LAVA:
+			shortcut = "0"
+		button.tooltip_text = "%s (tecla %s)" % [Materials.display_name(id), shortcut]
 		button.custom_minimum_size = Vector2(0, 34)
 		button.toggled.connect(_on_material_toggled.bind(id))
 		_style_material_button(button, id, id == _selected)
