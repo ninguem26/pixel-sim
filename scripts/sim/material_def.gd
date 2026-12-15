@@ -60,7 +60,7 @@ static func _grain(density: int, friction: int) -> MaterialDef:
 	def.density = density
 	def.friction = friction
 	def.gravity_scale = 1
-	def.terminal_velocity = 1
+	def.terminal_velocity = 4
 	def.angle_of_repose = 1
 	def.elasticity = 0
 	return def
@@ -75,7 +75,7 @@ static func _fluid(density: int, viscosity: int, spread: int, gravity_scale: int
 	def.viscosity = viscosity
 	def.spread = spread
 	def.gravity_scale = gravity_scale
-	def.terminal_velocity = 1
+	def.terminal_velocity = 4
 	def.elasticity = 0
 	return def
 

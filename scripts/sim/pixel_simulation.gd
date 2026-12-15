@@ -12,8 +12,9 @@ extends RefCounted
 ## including one that just arrived, is stamped and skipped until a later tick.
 ##
 ## Gravity is fixed-point (one sixteenth of a cell) and is added only on this
-## visit. Down spends that velocity cell by cell, at most four steps, and stops
-## on an immovable cell or on the chunk border. Up and sideways stay one step.
+## visit. The speed stays on the pixel, so the next visit falls farther, up to
+## four cells. Down walks that distance one cell at a time and stops on an
+## immovable cell or on the chunk border. Up and sideways stay one step.
 
 const FRAC := 16
 const MAX_FALL_STEPS := 4
@@ -387,8 +388,7 @@ func _march_down(x: int, y: int, carried: int) -> bool:
 			break
 		if not _same_chunk(x, dest_y, x, ny):
 			if walked > 0:
-				var remain := vy - walked * FRAC
-				_place_internal(x, y, dest_y, id, carried, remain)
+				_place_internal(x, y, dest_y, id, carried, vy)
 				if _try_move(x, dest_y, 0, 1, carried):
 					return true
 				if _blocked_step(x, dest_y, 1) and _elasticity_zero(id):
@@ -400,14 +400,13 @@ func _march_down(x: int, y: int, carried: int) -> bool:
 			hit = true
 			break
 		if mode == 2:
-			var steps := walked + 1
-			_commit_swap(x, y, x, ny, id, carried, vy - steps * FRAC)
+			_commit_swap(x, y, x, ny, id, carried, vy)
 			return true
 		dest_y = ny
 		walked += 1
 	if walked == 0:
 		return false
-	var landed := vy - walked * FRAC
+	var landed := vy
 	if hit and _elasticity_zero(id):
 		landed = 0
 	_place_internal(x, y, dest_y, id, carried, landed)
@@ -503,7 +502,9 @@ func _try_move(x: int, y: int, dx: int, dy: int, new_extra: int) -> bool:
 		return false
 	var src_vx := _grid.get_vx(x, y)
 	var src_vy := _grid.get_vy(x, y)
-	var spent := _spent_vy(src, src_vy, dy)
+	# Speed persists. Moving spends distance, not the velocity, so the next
+	# visit adds gravity on top and the pixel falls farther.
+	var spent := src_vy
 	var dst_extra := _grid.extra_at(nx, ny)
 	var dst_vx := _grid.get_vx(nx, ny)
 	var dst_vy := _grid.get_vy(nx, ny)
@@ -543,20 +544,6 @@ func _try_move(x: int, y: int, dx: int, dy: int, new_extra: int) -> bool:
 		_grid.set_velocity(x, y, 0, 0)
 	_outgoing.append(req)
 	return true
-
-
-func _spent_vy(id: int, vy: int, dy: int) -> int:
-	var spent := vy - dy * FRAC
-	var def := MaterialDef.of(id)
-	if def == null or def.elasticity != 0:
-		return spent
-	if vy == 0:
-		return 0
-	if vy > 0 and spent < 0:
-		return 0
-	if vy < 0 and spent > 0:
-		return 0
-	return spent
 
 
 ## The top row just emptied. Read the grain above (it belongs to the other

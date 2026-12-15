@@ -179,7 +179,7 @@ func _check_material_defs() -> void:
 	_eq(sand.density, 40, "sand density")
 	_eq(sand.friction, 0, "sand friction")
 	_eq(sand.gravity_scale, 1, "sand gravity")
-	_eq(sand.terminal_velocity, 1, "sand terminal velocity")
+	_eq(sand.terminal_velocity, 4, "sand terminal velocity")
 	_eq(sand.angle_of_repose, 1, "sand angle of repose")
 	_eq(sand.elasticity, 0, "sand elasticity")
 
@@ -198,7 +198,7 @@ func _check_material_defs() -> void:
 	_eq(water.viscosity, 0, "water viscosity")
 	_eq(water.spread, 100, "water spread")
 	_eq(water.gravity_scale, 1, "water gravity")
-	_eq(water.terminal_velocity, 1, "water terminal velocity")
+	_eq(water.terminal_velocity, 4, "water terminal velocity")
 	_eq(water.elasticity, 0, "water elasticity")
 
 	var fire := MaterialDef.of(Materials.Id.FOGO)
@@ -208,7 +208,7 @@ func _check_material_defs() -> void:
 	_eq(fire.viscosity, 0, "fire viscosity")
 	_eq(fire.spread, 0, "fire spread")
 	_eq(fire.gravity_scale, -1, "fire rises")
-	_eq(fire.terminal_velocity, 1, "fire terminal velocity")
+	_eq(fire.terminal_velocity, 4, "fire terminal velocity")
 
 	var vapor := MaterialDef.of(Materials.Id.VAPOR)
 	_eq(vapor.subtype, MaterialDef.Subtype.FLUID, "vapor is a fluid")
@@ -624,6 +624,27 @@ func _check_fire_and_vapor() -> void:
 
 
 func _check_velocity_and_fluids() -> void:
+	var accel := _make()
+	accel.set_cell(8, 10, Materials.Id.AREIA, 0)
+	accel.rules.phase = 0
+	accel.step()
+	_eq(accel.material_at(8, 11), Materials.Id.AREIA, "first visit falls one cell")
+	_eq(accel.grid.get_vy(8, 11), PixelSimulation.GRAVITY, "first visit keeps one cell of downward speed")
+	accel.step()
+	accel.step()
+	accel.step()
+	_eq(accel.material_at(8, 11), Materials.Id.AREIA, "speed waits while other chunk colors run")
+	accel.step()
+	_eq(accel.material_at(8, 13), Materials.Id.AREIA, "second visit falls two cells")
+	_eq(accel.material_at(8, 11), Materials.Id.VAZIO, "second visit left the previous cell")
+	_eq(accel.grid.get_vy(8, 13), 2 * PixelSimulation.GRAVITY, "gravity added another cell of speed")
+	accel.step()
+	accel.step()
+	accel.step()
+	accel.step()
+	_eq(accel.material_at(8, 16), Materials.Id.AREIA, "third visit falls three cells")
+	_eq(accel.grid.get_vy(8, 16), 3 * PixelSimulation.GRAVITY, "speed keeps growing until the terminal cap")
+
 	var sand_def := MaterialDef.of(Materials.Id.AREIA)
 	var saved_terminal := sand_def.terminal_velocity
 	sand_def.terminal_velocity = 4
